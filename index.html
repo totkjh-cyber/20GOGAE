@@ -1,0 +1,920 @@
+<!DOCTYPE html>
+
+<html lang="ko">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>우리 반 스무고개 - 최종 완성판</title>
+
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Firebase SDK (Compat) -->
+
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
+
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+    <style>
+
+        @import url('https://fonts.googleapis.com/css2?family=Pretendard:wght@400;700;900&display=swap');
+
+        body { font-family: 'Pretendard', sans-serif; background-color: #F8FAFF; }
+
+        .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: #E2E8F0; border-radius: 10px; }
+
+        .animate-pop { animation: pop 0.3s cubic-bezier(0.26, 0.53, 0.74, 1.48); }
+
+        @keyframes pop { from { transform: scale(0.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+    </style>
+
+</head>
+
+<body>
+
+    <div id="root"></div>
+
+
+    <script type="text/babel">
+
+        const { useState, useEffect, useCallback, useMemo } = React;
+
+
+        // Firebase 초기화
+
+        const firebaseConfig = {
+
+
+    apiKey: "AIzaSyBtOC5_udMIuV5O4fJ_OLyiGID0UwVs014",
+
+
+    authDomain: "sumoogogae-project.firebaseapp.com",
+
+
+    projectId: "sumoogogae-project",
+
+
+    storageBucket: "sumoogogae-project.firebasestorage.app",
+
+
+    messagingSenderId: "237726078797",
+
+
+    appId: "1:237726078797:web:f10e2f533a69f8efa10904",
+
+
+    measurementId: "G-Q5VH1QZ0MP"
+
+
+  };
+
+        const auth = firebase.auth();
+
+        const db = firebase.firestore();
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'class-quiz-final-deploy';
+
+
+        const QUESTION_POOL = [
+
+            "내 MBTI는?", "내가 가장 좋아하는 과목은?", "내가 가장 싫어하는 과목은?", "나의 취미는?",
+
+            "내가 가장 좋아하는 간식은?", "나의 장래희망은?", "나의 생일 달은?", "내 신발 사이즈는?",
+
+            "내가 좋아하는 색깔은?", "내가 자주 사용하는 이모티콘은?", "내가 좋아하는 아이돌/연예인은?", "나의 형제자매 관계는?",
+
+            "나의 좌우명은?", "내가 좋아하는 운동은?", "내가 못 먹는 음식은?", "내가 최근에 본 영화는?",
+
+            "내가 가장 좋아하는 계절은?", "나의 잠버릇은?", "나의 별명은?", "내가 가보고 싶은 나라는?",
+
+            "내가 좋아하는 게임은?", "나의 보물 1호는?", "내가 좋아하는 과일은?", "내가 어릴 때 꿈은?",
+
+            "나의 특기는?", "내가 좋아하는 동물은?", "내가 즐겨 듣는 노래는?", "내 키(대략)는?",
+
+            "나의 안경 착용 여부는?", "내가 좋아하는 유튜버는?", "나의 가장 친한 친구는?(익명가능)", "내가 좋아하는 아이스크림 맛은?",
+
+            "나의 가장 행복했던 기억은?", "나의 평소 기상 시간은?", "나의 취침 시간은?", "내가 좋아하는 우유 종류는?",
+
+            "나의 최애 라면은?", "내가 좋아하는 필기구 브랜드는?", "나의 등교 수단은?", "내가 되고 싶은 초능력은?"
+
+        ];
+
+
+        const PHASE = { LOBBY: 'LOBBY', INPUT: 'INPUT', GUESSING: 'GUESSING', ROUND_END: 'ROUND_END', RESULT: 'RESULT' };
+
+        const SETTINGS = { INPUT_TIME: 300, HINT_INTERVAL: 10, ROUND_END_WAIT: 8 };
+
+
+        function App() {
+
+            const [user, setUser] = useState(null);
+
+            const [roomId, setRoomId] = useState(null);
+
+            const [roomData, setRoomData] = useState(null);
+
+            const [allParticipants, setAllParticipants] = useState([]); // 전체 참가자 데이터
+
+            const [view, setView] = useState('ENTRY');
+
+            const [myName, setMyName] = useState('');
+
+            const [inputRoomId, setInputRoomId] = useState('');
+
+            const [myAnswers, setMyAnswers] = useState(Array(10).fill(''));
+
+            const [guessInput, setGuessInput] = useState('');
+
+            const [message, setMessage] = useState({ text: '', type: '' });
+
+            const [localTimer, setLocalTimer] = useState(0);
+
+
+            // [Rule 3] 인증 우선 처리
+
+            useEffect(() => {
+
+                const initAuth = async () => {
+
+                    try {
+
+                        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+
+                            await auth.signInWithCustomToken(__initial_auth_token);
+
+                        } else {
+
+                            await auth.signInAnonymously();
+
+                        }
+
+                    } catch (err) {
+
+                        console.error("Auth Fail:", err);
+
+                    }
+
+                };
+
+                initAuth();
+
+                const unsubscribe = auth.onAuthStateChanged(setUser);
+
+                return () => unsubscribe();
+
+            }, []);
+
+
+            // [Rule 1] 실시간 데이터 동기화 (평면적 경로)
+
+            useEffect(() => {
+
+                if (!roomId || !user) return;
+
+
+                // 방 데이터 수신
+
+                const unsubRoom = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(roomId)
+
+                    .onSnapshot(snap => {
+
+                        if (snap.exists) setRoomData(snap.data());
+
+                        else setRoomId(null);
+
+                    }, err => console.error("Room Sync Error:", err));
+
+
+                // [Rule 2] 전체 멤버 수신 후 메모리 필터링
+
+                const unsubMembers = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members')
+
+                    .onSnapshot(snap => {
+
+                        const members = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+
+                        setAllParticipants(members.filter(m => m.roomId === roomId));
+
+                    }, err => console.error("Members Sync Error:", err));
+
+
+                return () => { unsubRoom(); unsubMembers(); };
+
+            }, [roomId, user]);
+
+
+            // 현재 방 참가자만 추출
+
+            const participants = useMemo(() => allParticipants, [allParticipants]);
+
+
+            // 호스트 전용 엔진 (타이머 및 단계 제어)
+
+            useEffect(() => {
+
+                if (!roomData || roomData.hostId !== user?.uid || !roomId) return;
+
+
+                const engine = setInterval(async () => {
+
+                    const now = Date.now();
+
+                    const roomRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(roomId);
+
+
+                    if (roomData.status === PHASE.INPUT && roomData.startTime) {
+
+                        const elapsed = Math.floor((now - roomData.startTime) / 1000);
+
+                        const submitted = participants.filter(p => p.answers?.length === 10).length;
+
+                        if (elapsed >= SETTINGS.INPUT_TIME || (participants.length > 0 && submitted === participants.length)) {
+
+                            await moveToGuessing();
+
+                        }
+
+                    }
+
+
+                    if (roomData.status === PHASE.GUESSING && roomData.revealedAt) {
+
+                        const diff = Math.floor((now - roomData.revealedAt) / 1000);
+
+                        const nextHintIdx = Math.min(Math.floor(diff / SETTINGS.HINT_INTERVAL), 9);
+
+                        if (nextHintIdx > roomData.currentQuestionRevealIndex) {
+
+                            await roomRef.update({ currentQuestionRevealIndex: nextHintIdx });
+
+                        }
+
+                        const targetId = roomData.targetOrder[roomData.currentTargetIndex];
+
+                        const guessers = participants.filter(p => p.id !== targetId);
+
+                        const finished = guessers.filter(p => p.isCorrect || p.attempts >= 5);
+
+                        
+
+                        // 전원 정답 혹은 기회 소진 시 즉시 다음 단계
+
+                        const everyoneFinished = guessers.length > 0 && finished.length === guessers.length;
+
+                        if (everyoneFinished || diff >= (10 * SETTINGS.HINT_INTERVAL + 2)) {
+
+                            await roomRef.update({ status: PHASE.ROUND_END, roundEndTime: now });
+
+                        }
+
+                    }
+
+
+                    if (roomData.status === PHASE.ROUND_END && roomData.roundEndTime) {
+
+                        if (Math.floor((now - roomData.roundEndTime) / 1000) >= SETTINGS.ROUND_END_WAIT) {
+
+                            await nextRound();
+
+                        }
+
+                    }
+
+                }, 1000);
+
+                return () => clearInterval(engine);
+
+            }, [roomData, user, participants, roomId]);
+
+
+            // 로컬 타이머 UI 업데이트
+
+            useEffect(() => {
+
+                if (!roomData) return;
+
+                const timer = setInterval(() => {
+
+                    const now = Date.now();
+
+                    if (roomData.status === PHASE.INPUT && roomData.startTime) {
+
+                        setLocalTimer(Math.max(0, SETTINGS.INPUT_TIME - Math.floor((now - roomData.startTime) / 1000)));
+
+                    } else if (roomData.status === PHASE.GUESSING && roomData.revealedAt) {
+
+                        const diff = Math.floor((now - roomData.revealedAt) / 1000);
+
+                        setLocalTimer(Math.max(0, SETTINGS.HINT_INTERVAL - (diff % SETTINGS.HINT_INTERVAL)));
+
+                    }
+
+                }, 500);
+
+                return () => clearInterval(timer);
+
+            }, [roomData]);
+
+
+            const showMsg = (text, type) => { setMessage({ text, type }); setTimeout(() => setMessage({ text: '', type: '' }), 3000); };
+
+
+            const createRoom = async () => {
+
+                if (!user) return showMsg("인증 진행 중입니다. 잠시 후 시도하세요.", "error");
+
+                if (!myName.trim()) return showMsg("이름을 입력하세요.", "error");
+
+                
+
+                const rId = Math.random().toString(36).substring(2, 8).toUpperCase();
+
+                const roomRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(rId);
+
+                const memberRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(user.uid);
+
+                
+
+                try {
+
+                    await roomRef.set({
+
+                        id: rId,
+
+                        hostId: user.uid,
+
+                        status: PHASE.LOBBY,
+
+                        questionIndices: [],
+
+                        startTime: null,
+
+                        currentTargetIndex: -1,
+
+                        currentQuestionRevealIndex: 0,
+
+                        targetOrder: [],
+
+                        revealedAt: null,
+
+                        solvers: [],
+
+                        createdAt: Date.now()
+
+                    });
+
+                    await memberRef.set({
+
+                        roomId: rId,
+
+                        name: myName.trim(),
+
+                        score: 0,
+
+                        attempts: 0,
+
+                        lastGuessedHintIndex: -1,
+
+                        isCorrect: false,
+
+                        hasBeenTarget: false,
+
+                        isHost: true
+
+                    });
+
+                    setRoomId(rId); setView('GAME');
+
+                } catch (err) {
+
+                    console.error("Room Creation Error:", err);
+
+                    showMsg("방 생성에 실패했습니다. (권한 오류)", "error");
+
+                }
+
+            };
+
+
+            const joinRoom = async () => {
+
+                if (!user) return showMsg("인증 진행 중입니다.", "error");
+
+                const rId = inputRoomId.trim().toUpperCase();
+
+                if (!rId || !myName.trim()) return showMsg("정보를 확인하세요.", "error");
+
+                
+
+                const roomRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(rId);
+
+                const snap = await roomRef.get();
+
+                if (!snap.exists) return showMsg("방을 찾을 수 없습니다.", "error");
+
+
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(user.uid).set({
+
+                    roomId: rId,
+
+                    name: myName.trim(),
+
+                    score: 0,
+
+                    attempts: 0,
+
+                    lastGuessedHintIndex: -1,
+
+                    isCorrect: false,
+
+                    hasBeenTarget: false,
+
+                    isHost: false
+
+                });
+
+                setRoomId(rId); setView('GAME');
+
+            };
+
+
+            const startGame = async () => {
+
+                const selectedQ = [...Array(40).keys()].sort(() => Math.random() - 0.5).slice(0, 10);
+
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(roomId).update({
+
+                    status: PHASE.INPUT,
+
+                    questionIndices: selectedQ,
+
+                    startTime: Date.now()
+
+                });
+
+            };
+
+
+            const submitAnswers = async () => {
+
+                if (myAnswers.some(a => !a.trim())) return showMsg("모든 답변을 적어주세요!", "error");
+
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(user.uid).update({
+
+                    answers: myAnswers,
+
+                    submittedAt: Date.now()
+
+                });
+
+                showMsg("제출 완료!", "success");
+
+            };
+
+
+            const moveToGuessing = async () => {
+
+                const pool = participants.filter(p => p.answers?.length === 10 && !p.hasBeenTarget);
+
+                if (pool.length === 0) return db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(roomId).update({ status: PHASE.RESULT });
+
+                
+
+                const targets = pool.sort(() => Math.random() - 0.5).slice(0, 16).map(p => p.id);
+
+                const batch = db.batch();
+
+                targets.forEach(id => {
+
+                    batch.update(db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(id), { hasBeenTarget: true });
+
+                });
+
+                await batch.commit();
+
+
+                await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(roomId).update({
+
+                    status: PHASE.GUESSING,
+
+                    targetOrder: targets,
+
+                    currentTargetIndex: 0,
+
+                    currentQuestionRevealIndex: 0,
+
+                    revealedAt: Date.now(),
+
+                    solvers: []
+
+                });
+
+
+                // 멤버들 상태 초기화
+
+                for (const p of participants) {
+
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(p.id).update({
+
+                        attempts: 0,
+
+                        lastGuessedHintIndex: -1,
+
+                        isCorrect: false
+
+                    });
+
+                }
+
+            };
+
+
+            const handleGuess = async () => {
+
+                const me = participants.find(p => p.id === user.uid);
+
+                if (!me || !guessInput.trim() || me.attempts >= 5 || me.lastGuessedHintIndex === roomData.currentQuestionRevealIndex || me.isCorrect) return;
+
+
+                const target = participants.find(p => p.id === roomData.targetOrder[roomData.currentTargetIndex]);
+
+                if (guessInput.trim() === target.name) {
+
+                    const pts = [5, 3, 2][(roomData.solvers || []).length] || 1;
+
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(user.uid).update({
+
+                        score: (me.score || 0) + pts,
+
+                        isCorrect: true,
+
+                        attempts: me.attempts + 1,
+
+                        lastGuessedHintIndex: roomData.currentQuestionRevealIndex
+
+                    });
+
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(roomId).update({
+
+                        solvers: firebase.firestore.FieldValue.arrayUnion(user.uid)
+
+                    });
+
+                    showMsg(`정답! +${pts}점`, "success");
+
+                } else {
+
+                    await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(user.uid).update({
+
+                        attempts: me.attempts + 1,
+
+                        lastGuessedHintIndex: roomData.currentQuestionRevealIndex
+
+                    });
+
+                    showMsg("오답!", "error");
+
+                }
+
+                setGuessInput('');
+
+            };
+
+
+            const nextRound = async () => {
+
+                const nextIdx = roomData.currentTargetIndex + 1;
+
+                const roomRef = db.collection('artifacts').doc(appId).collection('public').doc('data').collection('rooms').doc(roomId);
+
+                if (nextIdx < roomData.targetOrder.length) {
+
+                    await roomRef.update({
+
+                        status: PHASE.GUESSING,
+
+                        currentTargetIndex: nextIdx,
+
+                        currentQuestionRevealIndex: 0,
+
+                        revealedAt: Date.now(),
+
+                        solvers: []
+
+                    });
+
+                    for (const p of participants) {
+
+                        await db.collection('artifacts').doc(appId).collection('public').doc('data').collection('members').doc(p.id).update({
+
+                            attempts: 0,
+
+                            lastGuessedHintIndex: -1,
+
+                            isCorrect: false
+
+                        });
+
+                    }
+
+                } else {
+
+                    await roomRef.update({ status: PHASE.RESULT });
+
+                }
+
+            };
+
+
+            const targetUser = participants.find(p => p.id === roomData?.targetOrder?.[roomData?.currentTargetIndex]);
+
+            const me = participants.find(p => p.id === user?.uid);
+
+
+            return (
+
+                <div className="max-w-4xl mx-auto p-4 md:p-10">
+
+                    {/* 입장 화면 */}
+
+                    {view === 'ENTRY' && (
+
+                        <div className="bg-white p-10 rounded-[3rem] shadow-2xl text-center border-4 border-white animate-pop mt-20">
+
+                            <h1 className="text-4xl font-black text-indigo-600 mb-8 tracking-tighter">우리 반 스무고개</h1>
+
+                            {!user && <p className="mb-4 text-orange-500 font-bold animate-pulse">인증 중...</p>}
+
+                            <input type="text" value={myName} onChange={e => setMyName(e.target.value)} placeholder="실명 입력" className="w-full p-5 rounded-2xl bg-slate-50 mb-6 text-center font-black text-xl border-2 border-transparent focus:border-indigo-500 outline-none" />
+
+                            <div className="grid grid-cols-2 gap-4">
+
+                                <button onClick={createRoom} disabled={!user} className="bg-indigo-600 text-white p-5 rounded-2xl font-black text-lg hover:bg-indigo-700 shadow-xl active:scale-95 transition-all disabled:bg-slate-300">방 만들기</button>
+
+                                <div className="relative">
+
+                                    <input type="text" value={inputRoomId} onChange={e => setInputRoomId(e.target.value)} placeholder="방 코드" className="w-full p-5 rounded-2xl bg-slate-50 text-center font-black text-lg uppercase border-2 border-transparent focus:border-indigo-500 outline-none" />
+
+                                    <button onClick={joinRoom} disabled={!user} className="absolute right-1 top-1 bottom-1 bg-slate-800 text-white px-4 rounded-xl font-black active:scale-90 disabled:bg-slate-300">참여</button>
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    )}
+
+
+                    {/* 게임 메인 UI */}
+
+                    {roomId && roomData && (
+
+                        <div className="animate-pop">
+
+                            <div className="flex justify-between items-center bg-white p-6 rounded-[2rem] shadow-xl border-2 border-white mb-6">
+
+                                <div>
+
+                                    <h2 className="text-xl font-black italic">CODE: <span className="text-indigo-600 font-mono">{roomId}</span></h2>
+
+                                    <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">{participants.length}명 참여 중</p>
+
+                                </div>
+
+                                {(roomData.status === PHASE.INPUT || roomData.status === PHASE.GUESSING) && (
+
+                                    <div className="bg-slate-900 text-white px-6 py-3 rounded-2xl font-black text-2xl tabular-nums shadow-2xl">
+
+                                        {roomData.status === PHASE.INPUT ? `${Math.floor(localTimer/60)}:${(localTimer%60).toString().padStart(2,'0')}` : localTimer + 's'}
+
+                                    </div>
+
+                                )}
+
+                            </div>
+
+
+                            <div className="bg-white rounded-[3rem] shadow-2xl border-2 border-white min-h-[500px] p-8 md:p-12 relative overflow-hidden">
+
+                                {roomData.status === PHASE.LOBBY && (
+
+                                    <div className="text-center py-20">
+
+                                        <h2 className="text-3xl font-black mb-10 tracking-tight">대기실</h2>
+
+                                        <div className="flex flex-wrap justify-center gap-2 mb-12 max-h-32 overflow-y-auto custom-scrollbar p-2">
+
+                                            {participants.map(p => <div key={p.id} className="px-4 py-2 bg-slate-50 rounded-xl text-[10px] font-black border-2 border-white shadow-sm animate-pop">{p.isHost && '👑 '}{p.name}</div>)}
+
+                                        </div>
+
+                                        {roomData.hostId === user.uid ? (
+
+                                            <button onClick={startGame} className="bg-indigo-600 text-white px-16 py-5 rounded-full font-black text-xl shadow-xl hover:scale-105 active:scale-95 transition-all">게임 시작!</button>
+
+                                        ) : (
+
+                                            <p className="animate-pulse font-black text-indigo-300 text-lg tracking-widest">방장이 게임을 시작하길 기다리고 있습니다...</p>
+
+                                        )}
+
+                                    </div>
+
+                                )}
+
+
+                                {roomData.status === PHASE.INPUT && (
+
+                                    <div>
+
+                                        <h2 className="text-3xl font-black mb-4 tracking-tighter">나를 설명하는 10가지 특징</h2>
+
+                                        <p className="text-indigo-500 font-bold mb-8 italic">전원이 제출하면 자동으로 시작됩니다 ({participants.filter(p => p.answers?.length === 10).length}/{participants.length})</p>
+
+                                        <div className="grid md:grid-cols-2 gap-4 mb-10">
+
+                                            {(roomData.questionIndices || []).map((qIdx, i) => (
+
+                                                <div key={i} className="bg-slate-50 p-4 rounded-2xl border-2 border-white shadow-sm">
+
+                                                    <label className="text-[10px] font-black text-slate-400 uppercase block mb-1 tracking-tighter">{i+1}. {QUESTION_POOL[qIdx]}</label>
+
+                                                    <input type="text" value={myAnswers[i]} onChange={e => { const a = [...myAnswers]; a[i] = e.target.value; setMyAnswers(a); }} className="w-full bg-transparent outline-none font-bold text-slate-800" placeholder="답변 입력" />
+
+                                                </div>
+
+                                            ))}
+
+                                        </div>
+
+                                        <button onClick={submitAnswers} className="w-full bg-indigo-600 text-white py-6 rounded-3xl font-black text-2xl shadow-xl active:scale-95 transition-all">제출 완료</button>
+
+                                    </div>
+
+                                )}
+
+
+                                {roomData.status === PHASE.GUESSING && (
+
+                                    <div className="grid md:grid-cols-2 gap-10">
+
+                                        <div className="space-y-4">
+
+                                            <div className="bg-slate-900 text-white p-6 rounded-[2rem] shadow-xl flex items-center gap-4">
+
+                                                <div className="w-12 h-12 bg-indigo-600 rounded-xl flex items-center justify-center font-black text-2xl shadow-lg">{roomData.currentTargetIndex + 1}</div>
+
+                                                <h3 className="font-black text-xl tracking-tighter">익명의 주인공은 누구?</h3>
+
+                                            </div>
+
+                                            <div className="max-h-[500px] overflow-y-auto pr-2 custom-scrollbar space-y-4">
+
+                                                {(roomData.questionIndices || []).slice(0, (roomData.currentQuestionRevealIndex || 0) + 1).map((qIdx, i) => (
+
+                                                    <div key={i} className="bg-white p-6 rounded-[2rem] border-2 border-slate-50 shadow-sm animate-pop">
+
+                                                        <p className="text-[10px] text-indigo-500 font-black mb-1">HINT {i+1}: {QUESTION_POOL[qIdx]}</p>
+
+                                                        <p className="text-xl font-black text-slate-800 leading-tight">{targetUser?.answers?.[i]}</p>
+
+                                                    </div>
+
+                                                ))}
+
+                                            </div>
+
+                                        </div>
+
+                                        <div className="space-y-6">
+
+                                            <div className="bg-indigo-50 p-8 rounded-[3rem] border-4 border-white shadow-inner text-center">
+
+                                                <h4 className="font-black text-indigo-900 mb-6 uppercase tracking-widest text-sm">정답 입력</h4>
+
+                                                {me?.isCorrect ? (
+
+                                                    <div className="py-6"><p className="text-4xl font-black text-emerald-500 animate-bounce tracking-tighter">정답입니다!</p></div>
+
+                                                ) : me?.attempts >= 5 ? (
+
+                                                    <div className="py-6"><p className="text-3xl font-black text-rose-500 tracking-tighter">기회 소진</p></div>
+
+                                                ) : (
+
+                                                    <div className="space-y-4">
+
+                                                        <input type="text" value={guessInput} onChange={e => setGuessInput(e.target.value)} onKeyPress={e => e.key === 'Enter' && handleGuess()} disabled={me?.lastGuessedHintIndex === roomData.currentQuestionRevealIndex} placeholder="실명 입력" className="w-full p-6 rounded-2xl font-black text-4xl text-center shadow-lg border-4 border-white outline-none focus:border-indigo-500 transition-all tabular-nums" />
+
+                                                        <button onClick={handleGuess} className="w-full bg-indigo-600 text-white py-5 rounded-2xl font-black text-xl shadow-xl active:scale-95 transition-all">제출 ({me?.attempts || 0}/5)</button>
+
+                                                    </div>
+
+                                                )}
+
+                                            </div>
+
+                                            <div className="flex flex-wrap justify-center gap-2">
+
+                                                {roomData.solvers?.map((sid, idx) => <span key={idx} className="bg-indigo-50 px-3 py-1.5 rounded-xl text-[10px] font-black text-indigo-600 border border-indigo-100 animate-pop shadow-sm">{participants.find(p => p.id === sid)?.name}</span>)}
+
+                                            </div>
+
+                                        </div>
+
+                                    </div>
+
+                                )}
+
+
+                                {roomData.status === PHASE.ROUND_END && (
+
+                                    <div className="text-center py-20 animate-pop">
+
+                                        <p className="text-slate-400 font-black mb-2 uppercase tracking-widest text-sm italic">정답은...</p>
+
+                                        <h2 className="text-[9rem] font-black text-indigo-600 mb-10 tracking-tighter leading-none animate-pop">{targetUser?.name}</h2>
+
+                                        <div className="w-32 h-2 bg-slate-100 rounded-full mx-auto overflow-hidden shadow-inner"><div className="h-full bg-indigo-500 transition-all duration-1000" style={{ width: `${(SETTINGS.ROUND_END_WAIT - Math.floor((Date.now() - roomData.roundEndTime) / 1000)) / SETTINGS.ROUND_END_WAIT * 100}%` }} /></div>
+
+                                    </div>
+
+                                )}
+
+
+                                {roomData.status === PHASE.RESULT && (
+
+                                    <div className="text-center py-10 animate-pop">
+
+                                        <h2 className="text-6xl font-black mb-12 tracking-tighter uppercase text-slate-800">Rankings</h2>
+
+                                        <div className="max-w-2xl mx-auto space-y-4 mb-12">
+
+                                            {[...participants].sort((a,b) => (b.score||0)-(a.score||0)).map((p, i) => (
+
+                                                <div key={p.id} className={`flex items-center justify-between p-7 rounded-[3rem] border-4 transition-all ${i === 0 ? 'bg-indigo-600 border-indigo-400 text-white scale-105 shadow-2xl' : 'bg-slate-50 border-white text-slate-600 shadow-sm'}`}>
+
+                                                    <div className="flex items-center gap-8"><span className={`w-14 h-14 rounded-2xl flex items-center justify-center font-black text-2xl ${i === 0 ? 'bg-white text-indigo-600' : 'bg-slate-100 text-slate-400'}`}>{i + 1}</span><span className="font-black text-3xl tracking-tight">{p.name}</span></div>
+
+                                                    <span className="font-black text-5xl font-mono tracking-tighter">{p.score || 0}<span className="text-sm ml-1 opacity-50 uppercase tracking-normal">Pts</span></span>
+
+                                                </div>
+
+                                            ))}
+
+                                        </div>
+
+                                        {roomData.hostId === user.uid && <button onClick={() => window.location.reload()} className="bg-slate-900 text-white px-16 py-5 rounded-full font-black text-xl shadow-xl hover:scale-105 active:scale-95 transition-all">처음으로</button>}
+
+                                    </div>
+
+                                )}
+
+                            </div>
+
+                        </div>
+
+                    )}
+
+
+                    {message.text && (
+
+                        <div className={`fixed bottom-10 left-1/2 -translate-x-1/2 z-[100] px-10 py-5 rounded-3xl shadow-2xl text-white font-black animate-pop flex items-center gap-4 ${message.type === 'error' ? 'bg-rose-500' : 'bg-emerald-600'}`}>
+
+                            {message.text}
+
+                        </div>
+
+                    )}
+
+                </div>
+
+            );
+
+        }
+
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+
+        root.render(<App />);
+
+    </script>
+
+</body>
+
+</html>
